@@ -212,8 +212,10 @@ class MemoryGame:
 
     def _handle_click(self, cursor):
         # Only the player whose turn it is can flip cards; the other
-        # gun is simply ignored until the turn passes.
-        if cursor.player_id != self.active_player:
+        # gun is simply ignored until the turn passes. A TOUCH pointer is the
+        # exception: a finger on a shared screen cannot tell us which child it
+        # belongs to, so a tap counts for whoever's turn it is.
+        if cursor.player_id != self.active_player and not getattr(cursor, "shared", False):
             return
         for card in self.cards:
             if card.gone or card.face_up:

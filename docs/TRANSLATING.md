@@ -51,6 +51,7 @@ improving a translation.
 | Keys start with | Where |
 |---|---|
 | `choice.*`, `som.*`, `theme.*`, `game.*` | the first screen: title, buttons, the four game tiles, the exercise kinds |
+| `controls.*` | the little "how to play" hint in the top-left corner of the first screen (`{keys}` becomes WASD or ZQSD, `{fire}` the fire key) |
 | `hud.*` | inside the games: scores, "Round 3 / 10", "Pairs", "Turns" |
 | `name.*`, `common.done` | the screen where children type their name (on-screen keyboard) |
 | `board.*` | the scoreboard: tabs, columns, the management screen, the exercise filter |

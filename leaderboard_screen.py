@@ -51,6 +51,14 @@ def score_column_label(game):
 # Games whose rows also show the hidden timer (see memory.py and hoeden.py).
 TIME_COLUMN_GAMES = {"memory", "hoeden"}
 
+# The management ("gear") screen lists EVERY stored score of the shown game and
+# number of players, in a window of rows that scrolls (the list can be much longer
+# than the screen).
+ADMIN_LIST_TOP = 90
+ADMIN_ROW_H = 30
+ADMIN_REPEAT_DELAY_MS = 350      # holding a scroll button: first repeat after this ...
+ADMIN_REPEAT_EVERY_MS = 80       # ... then one row this often
+
 # Unit word after the score in the admin overlay's one-line rows (language-file keys).
 SCORE_UNIT_KEYS = {"memory": "board.unit.turns"}
 
@@ -77,7 +85,7 @@ class LeaderboardScreen:
     def __init__(self, screen_w, screen_h, initial_mode="1", sound_bank=None,
                  leaderboard_path=None, initial_tables=None, initial_som_type=None,
                  theme=None, game="klok", initial_content=MODE_TAFELS,
-                 initial_exercises=None):
+                 initial_exercises=None, initial_period="all", on_period_change=None):
         self.screen_w = screen_w
         self.screen_h = screen_h
         self.sound_bank = sound_bank
@@ -90,7 +98,13 @@ class LeaderboardScreen:
         # if wanted, but out of scope for now.
         self.game = game
         self.mode = initial_mode          # "1" or "2"
-        self.period = "all"
+        # Which period tab is shown (Vandaag / Deze week / ... / Altijd). main.py
+        # passes the one that was shown LAST time, so the board stays on "today"
+        # until someone looks at another period; on_period_change(period) is how
+        # a change is reported back to be remembered (None: nobody listens).
+        valid_periods = {key for key, _label in PERIODS}
+        self.period = initial_period if initial_period in valid_periods else "all"
+        self.on_period_change = on_period_change
         self.done = False                 # set True when "Verder" is clicked
         # Explicit path makes this testable in isolation; production code
         # just leaves this as None and gets the real leaderboard.json.
@@ -127,6 +141,10 @@ class LeaderboardScreen:
         self.filter_open = False          # the exercise-chip overlay
 
         self.settings_open = False
+        self.settings_scroll = 0          # index of the first visible row of the management list
+        self._drag = None                 # (pointer y, scroll) while a finger/trigger drags the list
+        self._repeat_next = None          # when a held scroll button repeats next (ms), if held
+        self._now = pygame.time.get_ticks   # replaceable clock (tests)
         self.confirm_delete_id = None     # entry id pending delete confirmation
         self.confirm_reset = False        # reset pending confirmation
 
@@ -372,12 +390,15 @@ class LeaderboardScreen:
 
         for period_key, rect in self.period_rects.items():
             if rect.collidepoint(pos):
+                if period_key != self.period and self.on_period_change:
+                    self.on_period_change(period_key)
                 self.period = period_key
                 self._click_sound()
                 return
 
         if self.gear_rect.collidepoint(pos):
             self.settings_open = True
+            self.settings_scroll = 0
             self._click_sound()
             return
 
@@ -395,6 +416,8 @@ class LeaderboardScreen:
             if yes_rect.collidepoint(pos):
                 leaderboard.delete_entry(self.confirm_delete_id, path=self.leaderboard_path)
                 self.confirm_delete_id = None
+                # the list just got shorter: the scroll position must stay inside it
+                self._clamp_scroll(len(self._admin_entries()), self._admin_geometry()[2])
                 self._click_sound()
             elif no_rect.collidepoint(pos):
                 self.confirm_delete_id = None
@@ -405,6 +428,7 @@ class LeaderboardScreen:
             yes_rect, no_rect = self._confirm_button_rects()
             if yes_rect.collidepoint(pos):
                 leaderboard.reset_all(mode=self.mode, game=self.game, path=self.leaderboard_path)
+                self.settings_scroll = 0
                 self.confirm_reset = False
                 self._click_sound()
             elif no_rect.collidepoint(pos):
@@ -412,13 +436,36 @@ class LeaderboardScreen:
                 self._click_sound()
             return
 
-        # Per-entry delete buttons
-        entries = leaderboard.top(20, mode=self.mode, game=self.game, period="all", path=self.leaderboard_path)
-        for i, entry in enumerate(entries):
-            row_y = 230 + i * 30
-            del_rect = pygame.Rect(self.screen_w - 120, row_y, 90, 26)
+        entries = self._admin_entries()
+        top, bottom, visible, up_rect, down_rect, track = self._admin_geometry()
+        self._clamp_scroll(len(entries), visible)
+
+        # Scroll controls: arrows (one row) and the bar (one page)
+        if up_rect.collidepoint(pos):
+            self.scroll(-1)
+            self._repeat_next = self._now() + ADMIN_REPEAT_DELAY_MS
+            self._click_sound()
+            return
+        if down_rect.collidepoint(pos):
+            self.scroll(1)
+            self._repeat_next = self._now() + ADMIN_REPEAT_DELAY_MS
+            self._click_sound()
+            return
+        if track.collidepoint(pos):
+            self.scroll(-(visible - 1) if pos[1] < self._thumb_rect(track, len(entries), visible).top
+                        else visible - 1)
+            self._click_sound()
+            return
+
+        # Per-entry delete buttons (only the rows that are on screen)
+        for row in range(visible):
+            index = self.settings_scroll + row
+            if index >= len(entries):
+                break
+            row_y = top + row * ADMIN_ROW_H
+            del_rect = pygame.Rect(self.screen_w - 190, row_y, 90, 26)
             if del_rect.collidepoint(pos):
-                self.confirm_delete_id = entry["id"]
+                self.confirm_delete_id = entries[index]["id"]
                 self._click_sound()
                 return
 
@@ -431,6 +478,80 @@ class LeaderboardScreen:
             self.settings_open = False
             self._click_sound()
             return
+
+    # ---- the management list ------------------------------------------------
+    def _admin_entries(self):
+        """Every stored score of this game and number of players, best first."""
+        return leaderboard.top(1_000_000, mode=self.mode, game=self.game, period="all",
+                               path=self.leaderboard_path)
+
+    def _admin_geometry(self):
+        """(list top, list bottom, rows that fit, up button, down button, scroll bar track)."""
+        top = ADMIN_LIST_TOP
+        bottom = self.screen_h - 150 - 14                  # stays clear of the Reset button
+        visible = (bottom - top) // ADMIN_ROW_H
+        x = self.screen_w - 70
+        up_rect = pygame.Rect(x, top, 44, 44)
+        down_rect = pygame.Rect(x, bottom - 44, 44, 44)
+        track = pygame.Rect(x + 14, up_rect.bottom + 6, 16, down_rect.top - up_rect.bottom - 12)
+        return top, bottom, visible, up_rect, down_rect, track
+
+    def _clamp_scroll(self, total, visible):
+        self.settings_scroll = max(0, min(self.settings_scroll, max(0, total - visible)))
+
+    def _thumb_rect(self, track, total, visible):
+        """The draggable-looking handle of the scroll bar: its size shows how much
+        of the list is visible, its position where in the list we are."""
+        if total <= visible:
+            return track.copy()
+        height = max(24, track.h * visible // total)
+        room = track.h - height
+        top = track.top + room * self.settings_scroll // max(1, total - visible)
+        return pygame.Rect(track.left, top, track.w, height)
+
+    def scroll(self, rows):
+        """Scroll the management list by `rows` (positive = down). Used by the
+        buttons, the mouse wheel, PageUp/PageDown and dragging. Does nothing
+        unless that screen is open and no question is being asked."""
+        if not self.settings_open or self.confirm_delete_id is not None or self.confirm_reset:
+            return
+        _t, _b, visible, *_rest = self._admin_geometry()
+        self.settings_scroll += int(rows)
+        self._clamp_scroll(len(self._admin_entries()), visible)
+
+    def page_rows(self):
+        """How many rows PageUp / PageDown move: one screenful minus one, so the
+        last row of a page is the first of the next and nothing is skipped."""
+        return max(1, self._admin_geometry()[2] - 1)
+
+    def _admin_pointer(self, cursor):
+        """Held scroll buttons repeat; dragging the list with a finger (or a held
+        trigger) scrolls it. Called every frame for every cursor."""
+        if not self.settings_open or self.confirm_delete_id is not None or self.confirm_reset:
+            self._drag, self._repeat_next = None, None
+            return
+        _t, _b, visible, up_rect, down_rect, track = self._admin_geometry()
+        pos = (cursor.x, cursor.y)
+        if not cursor.down:
+            self._drag, self._repeat_next = None, None
+            return
+        # hold an arrow: one row now (done by the click), then repeat
+        for rect, direction in ((up_rect, -1), (down_rect, 1)):
+            if rect.collidepoint(pos) and self._repeat_next is not None:
+                now = self._now()
+                while now >= self._repeat_next:
+                    self.scroll(direction)
+                    self._repeat_next += ADMIN_REPEAT_EVERY_MS
+                return
+        # drag the list itself (anywhere over the rows, not on a button)
+        list_rect = pygame.Rect(self.screen_w // 2 - 400, ADMIN_LIST_TOP, self.screen_w - 190 - (self.screen_w // 2 - 400),
+                                visible * ADMIN_ROW_H)
+        if cursor.fired and list_rect.collidepoint(pos):
+            self._drag = (cursor.y, self.settings_scroll)
+        elif self._drag is not None:
+            y0, scroll0 = self._drag
+            self.settings_scroll = scroll0 - round((cursor.y - y0) / ADMIN_ROW_H)
+            self._clamp_scroll(len(self._admin_entries()), visible)
 
     def _admin_row_text(self, entry):
         """One line per stored attempt in the admin overlay."""
@@ -451,6 +572,7 @@ class LeaderboardScreen:
         for cursor in cursors:
             if cursor.fired:
                 self._handle_click((cursor.x, cursor.y))
+            self._admin_pointer(cursor)
 
     def _draw_filter_row(self, screen, rects, selected_set, row_label):
         """One operation row of the filter grid - same green-selected /
@@ -648,17 +770,45 @@ class LeaderboardScreen:
             True, (255, 255, 255))
         screen.blit(title, title.get_rect(centerx=self.screen_w // 2, y=20))
 
-        entries = leaderboard.top(20, mode=self.mode, game=self.game, period="all", path=self.leaderboard_path)
-        for i, entry in enumerate(entries):
-            row_y = 230 + i * 30
-            row_text = self._admin_row_text(entry)
+        entries = self._admin_entries()
+        top, bottom, visible, up_rect, down_rect, track = self._admin_geometry()
+        self._clamp_scroll(len(entries), visible)
+        for row in range(visible):
+            index = self.settings_scroll + row
+            if index >= len(entries):
+                break
+            row_y = top + row * ADMIN_ROW_H
+            row_text = self._admin_row_text(entries[index])
             label = self.font_small.render(row_text, True, (220, 220, 230))
             screen.blit(label, (self.screen_w // 2 - 380, row_y))
 
-            del_rect = pygame.Rect(self.screen_w - 120, row_y, 90, 26)
+            del_rect = pygame.Rect(self.screen_w - 190, row_y, 90, 26)
             pygame.draw.rect(screen, (170, 60, 60), del_rect, border_radius=6)
             del_label = self.font_small.render(t("board.admin.delete"), True, (255, 255, 255))
             screen.blit(del_label, del_label.get_rect(center=del_rect.center))
+
+        # Scroll bar: arrows, track and handle - and where we are in the list
+        needs_scroll = len(entries) > visible
+        arrow_color = (70, 70, 90) if needs_scroll else (45, 45, 58)
+        arrow_ink = (255, 255, 255) if needs_scroll else (150, 150, 165)
+        for rect, direction in ((up_rect, -1), (down_rect, 1)):
+            pygame.draw.rect(screen, arrow_color, rect, border_radius=8)
+            cx, cy = rect.center
+            if direction < 0:      # pointing up
+                triangle = [(cx - 10, cy + 5), (cx + 10, cy + 5), (cx, cy - 7)]
+            else:                  # pointing down
+                triangle = [(cx - 10, cy - 5), (cx + 10, cy - 5), (cx, cy + 7)]
+            pygame.draw.polygon(screen, arrow_ink, triangle)
+        pygame.draw.rect(screen, (40, 40, 56), track, border_radius=8)
+        pygame.draw.rect(screen, (150, 150, 175) if needs_scroll else (70, 70, 86),
+                         self._thumb_rect(track, len(entries), visible), border_radius=8)
+        if entries:
+            first = self.settings_scroll + 1
+            last = min(len(entries), self.settings_scroll + visible)
+            count = self.font_small.render(
+                t("board.admin.count", first=first, last=last, total=len(entries)),
+                True, (200, 200, 215))
+            screen.blit(count, count.get_rect(right=self.screen_w - 24, top=down_rect.bottom + 6))
 
         reset_rect = pygame.Rect(self.screen_w // 2 - 140, self.screen_h - 150, 280, 50)
         pygame.draw.rect(screen, (170, 60, 60), reset_rect, border_radius=10)

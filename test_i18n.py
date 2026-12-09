@@ -151,7 +151,7 @@ def every_language_file_is_valid_complete_and_consistent():
 def every_key_used_in_the_code_exists_and_no_key_in_the_file_is_unused():
     keys = {k for k in real_table("en") if not k.startswith("_")}
     pattern = re.compile(
-        r"""["']((?:app|common|choice|som|theme|game|symbol|hud|name|board|exercise)\.[A-Za-z0-9_.]+)["']""")
+        r"""["']((?:app|common|choice|controls|som|theme|game|symbol|hud|name|board|exercise)\.[A-Za-z0-9_.]+)["']""")
     used = set()
     for path in source_files():
         with open(path, encoding="utf-8") as f:

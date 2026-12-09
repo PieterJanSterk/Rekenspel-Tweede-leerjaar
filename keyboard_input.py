@@ -149,6 +149,31 @@ class OnScreenKeyboard:
                         self.text += action
                 return
 
+    def handle_key_event(self, event):
+        """Physical typing, for keyboard players: letters (accents too - names
+        like "Renee" or "Zoe" are typed as they are on an AZERTY keyboard), digits
+        and space are added, Backspace deletes, and Enter finishes - but ONLY when
+        there is a name, because Enter is also Player 2's "fire" key and must keep
+        working for the on-screen keys when nothing has been typed.
+        Returns True when the key press was used here."""
+        if event.type != pygame.KEYDOWN:
+            return False
+        if event.key == pygame.K_BACKSPACE:
+            self.text = self.text[:-1]
+            return True
+        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            if self.text.strip():
+                self.done = True
+                return True
+            return False
+        typed = getattr(event, "unicode", "")
+        if len(typed) == 1 and (typed.isalpha() or typed.isdigit() or typed == " "):
+            typed = typed.upper()
+            if len(typed) == 1 and len(self.text) < MAX_NAME_LENGTH:
+                self.text += typed
+            return True
+        return False
+
     def update(self, cursors):
         for cursor in cursors:
             if cursor.fired:
@@ -258,6 +283,16 @@ class MultiNameEntry:
         if self.num_players == 1:
             return t("name.prompt.single")
         return t("name.prompt.player", n=player_id)
+
+    def handle_events(self, events):
+        """Let a physical keyboard type the name. Returns True when a key press
+        FINISHED the name (Enter): the caller should then ignore this frame's
+        pointer clicks, because the same Enter is also Player 2's fire button."""
+        finished = False
+        for event in events:
+            if self._keyboard.handle_key_event(event) and self._keyboard.done:
+                finished = True
+        return finished
 
     def update(self, cursors):
         self._keyboard.update(cursors)

@@ -182,6 +182,19 @@ def _load_settings():
         return {}
 
 
+def get_saved_setting(key, default=None):
+    """One value from settings.json (for screens that remember something small
+    without owning the whole settings file)."""
+    return _load_settings().get(key, default)
+
+
+def save_setting(key, value):
+    """Change ONE value in settings.json and keep everything else in it."""
+    data = _load_settings()
+    data[key] = value
+    _save_settings(data)
+
+
 def _save_settings(data):
     try:
         with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
@@ -200,9 +213,13 @@ _NEUTRAL_BTN = ((70, 70, 90), (255, 255, 255)), ((210, 212, 225), (20, 20, 30))
 
 
 class Keuzescherm:
-    def __init__(self, screen_w, screen_h, sound_bank=None, theme=None):
+    def __init__(self, screen_w, screen_h, sound_bank=None, theme=None, controls=None):
         self.screen_w = screen_w
         self.screen_h = screen_h
+        # `controls` (normally the InputManager) tells us how this keyboard is
+        # laid out ("ZQSD" or "WASD"?) and whether a touch screen is in use,
+        # for the hint in the top-left corner. Without one: WASD, no touch.
+        self.controls = controls
         # Optional SoundBank (see sounds.py) - plays the real extracted
         # "klik" SFX on every button press. None is fine (silent).
         self.sound_bank = sound_bank
@@ -287,6 +304,7 @@ class Keuzescherm:
         self.font_small = pygame.font.SysFont("arial", 22)
         self.font_theme = pygame.font.SysFont("arial", 18, bold=True)
         self.font_tile = pygame.font.SysFont("arial", 38, bold=True)
+        self._hint_fonts = {}                   # size -> font, for the controls hint
 
         self._layout_texts()
 
@@ -330,7 +348,11 @@ class Keuzescherm:
         self.language_rect = pygame.Rect(screen_w - 16 - language_w, 14, language_w, 36)
 
     def _persist(self):
-        _save_settings({
+        # Merge into what is already there: other screens save their own little
+        # things in this file too (the scoreboard's last period), and a choice
+        # screen that only knows its own fields must not wipe them out.
+        settings = _load_settings()
+        settings.update({
             "game": self.game,
             "language": self.language,
             "mode": self.mode,
@@ -340,6 +362,7 @@ class Keuzescherm:
             "num_players": self.num_players,
             "sound_on": self.sound_on,
         })
+        _save_settings(settings)
 
     def _handle_click(self, pos):
         for game, rect in self.game_tiles.items():
@@ -548,6 +571,30 @@ class Keuzescherm:
         label = self.font_theme.render(i18n.language_name(self.language), True, text_color)
         screen.blit(label, label.get_rect(midleft=(rect.left + 34, rect.centery)))
 
+    def control_hint_lines(self):
+        """The few lines that explain how to play with the keyboard (and touch)."""
+        keys = self.controls.p1_move_label() if self.controls else "WASD"
+        fire = self.controls.p1_fire_label() if self.controls else "E"
+        lines = [t("controls.player1", keys=keys, fire=fire), t("controls.player2")]
+        if self.controls is not None and getattr(self.controls, "touch_seen", False):
+            lines.append(t("controls.touch"))
+        return lines
+
+    def _draw_controls_hint(self, screen, page_text):
+        """Top-left: how to play with the keyboard / touch. Lines are drawn
+        in the largest font size that still fits the free space left of the
+        title button, so a longer translation shrinks instead of overlapping."""
+        area = pygame.Rect(16, 12, self.title_rect.left - 32, 66)
+        y = area.top
+        for line in self.control_hint_lines():
+            for size in (17, 16, 15, 14, 13):
+                font = self._hint_fonts.setdefault(size, pygame.font.SysFont("arial", size))
+                if font.size(line)[0] <= area.width:
+                    break
+            surface = font.render(line, True, page_text)
+            screen.blit(surface, (area.left, y))
+            y += font.get_height() + 2
+
     def _draw_title_button(self, screen, page_bg, page_text):
         """The title as a button: a pill with the current mode's name and a
         small arrow on each side, to say "click me to switch"."""
@@ -614,6 +661,7 @@ class Keuzescherm:
 
         self._draw_title_button(screen, bg_color, text_color)
         self._draw_language_button(screen, bg_color, text_color)
+        self._draw_controls_hint(screen, text_color)
         # The hint sits directly on the PAGE, so it uses the page's text
         # color (a button's text color is only guaranteed readable on that
         # button - on a random regenboog page it could vanish).

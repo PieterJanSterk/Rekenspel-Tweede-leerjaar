@@ -295,6 +295,79 @@ def a_full_two_player_game_reports_both_players():
     assert set(r["times_ms"]) == {1, 2} and all(v > 0 for v in r["times_ms"].values())
 
 
+# ------------------------------------------------------------------ hats per round
+@test
+def hat_count_grows_then_drops_to_three_once_the_hats_start_moving():
+    expected = {1: 3, 2: 3, 3: 4, 4: 4, 5: 4, 6: 5, 7: 5, 8: 5, 9: 3, 10: 3, 11: 3}
+    for players, rounds in ((1, 10), (2, 11)):
+        g = new_game(players)
+        for rnd in range(1, rounds + 1):
+            g.round_num = rnd
+            g._start_round()
+            assert len(g.hats) == expected[rnd], (players, rnd, len(g.hats))
+    assert hoeden.SHUFFLE_ROUND_HATS == 3
+
+
+@test
+def the_moving_rounds_still_move_with_three_hats_and_the_other_rounds_do_not():
+    for rnd, moves in ((6, False), (8, False), (9, True), (10, True)):
+        g = new_game(1)
+        g.round_num = rnd
+        g._start_round()
+        phases, start_x, travelled = set(), None, 0.0
+        guard = 0
+        while g.phase != hoeden.PHASE_ANSWER and guard < 8000:
+            g.update(STEP, [])
+            phases.add(g.phase)
+            if g.phase == hoeden.PHASE_SHUFFLE:
+                if start_x is None:
+                    start_x = {h.slot_index: h.x for h in g.hats}
+                travelled = max(travelled, max(abs(h.x - start_x[h.slot_index]) for h in g.hats))
+            guard += 1
+        assert (hoeden.PHASE_SHUFFLE in phases) == moves, (rnd, phases)
+        if moves:
+            assert len(g.hats) == 3
+            assert travelled > 40, f"the hats must really travel during the shuffle (moved {travelled:.0f}px)"
+            # afterwards they stand on the same three places again, one hat each
+            assert sorted(round(h.x) for h in g.hats) == sorted(round(x) for x in start_x.values())
+            assert len({round(h.x) for h in g.hats}) == 3
+
+
+@test
+def the_hat_count_for_moving_rounds_is_one_named_knob():
+    old = hoeden.SHUFFLE_ROUND_HATS
+    try:
+        for count in (3, 4, 5):
+            hoeden.SHUFFLE_ROUND_HATS = count
+            g = new_game(1)
+            g.round_num = 9
+            g._start_round()
+            assert len(g.hats) == count
+            g.round_num = 8
+            g._start_round()
+            assert len(g.hats) == 5, "rounds before the movement are unaffected"
+    finally:
+        hoeden.SHUFFLE_ROUND_HATS = old
+
+
+@test
+def hats_fit_the_screen_without_overlapping_for_every_count():
+    for count in (3, 4, 5):
+        old = hoeden.SHUFFLE_ROUND_HATS
+        hoeden.SHUFFLE_ROUND_HATS = count
+        try:
+            g = new_game(1)
+            g.round_num = 9
+            g._start_round()
+            rects = [h.rect() for h in g.hats]
+            screen = pygame.Rect(0, 0, 1280, 720)
+            for i, a in enumerate(rects):
+                assert screen.contains(a), (count, a)
+                assert not any(a.colliderect(b) for b in rects[i + 1:]), count
+        finally:
+            hoeden.SHUFFLE_ROUND_HATS = old
+
+
 if __name__ == "__main__":
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:

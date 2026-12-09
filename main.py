@@ -38,7 +38,7 @@ import sys
 import pygame
 
 from input_devices import InputManager
-from keuzescherm import Keuzescherm
+from keuzescherm import Keuzescherm, get_saved_setting, save_setting
 from klok import KlokGame
 from ballon import BallonGame
 from hoeden import HoedenGame
@@ -61,6 +61,8 @@ STATE_LEADERBOARD = "leaderboard"
 
 
 def draw_cursor(screen, cursor):
+    if not cursor.visible:           # a finger needs no crosshair; an unused keyboard pointer is hidden
+        return
     x, y = int(cursor.x), int(cursor.y)
     size = 14
     pygame.draw.line(screen, cursor.color, (x - size, y), (x + size, y), 3)
@@ -115,7 +117,11 @@ def _make_leaderboard(keuzescherm, sound_bank, theme, game, content_mode, num_pl
         theme=theme,
         game=game,
         initial_content=content_mode,
-        initial_exercises=sorted(keuzescherm.selected_exercises))
+        initial_exercises=sorted(keuzescherm.selected_exercises),
+        # The period tab shown last time (Vandaag, Deze week, ...) is shown again, and
+        # changing it is remembered in settings.json (see leaderboard_screen.py).
+        initial_period=get_saved_setting("leaderboard_period", "all"),
+        on_period_change=lambda period: save_setting("leaderboard_period", period))
 
 
 def _leaderboard_for_choice(keuzescherm, sound_bank, theme):
@@ -255,7 +261,8 @@ def main():
     theme = Theme("dark")
 
     state = STATE_KEUZESCHERM
-    keuzescherm = Keuzescherm(SCREEN_W, SCREEN_H, sound_bank=sound_bank, theme=theme)
+    keuzescherm = Keuzescherm(SCREEN_W, SCREEN_H, sound_bank=sound_bank, theme=theme,
+                            controls=inputs)
     active_game = None
     name_entry = None
     leaderboard_screen = None
@@ -273,7 +280,9 @@ def main():
             caption_language = i18n.language()
             pygame.display.set_caption(t("app.caption"))
 
-        for event in pygame.event.get():
+        events = pygame.event.get()
+        for event in events:
+            inputs.handle_event(event)           # keys, fingers and mouse activity -> the cursors
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
@@ -282,7 +291,20 @@ def main():
                 fullscreen = not fullscreen
                 screen = _set_display_mode(fullscreen)
 
-        inputs.update(SCREEN_W, SCREEN_H)
+        inputs.update(SCREEN_W, SCREEN_H, dt_ms)
+
+        # The mouse wheel scrolls the screens that have a list (the scoreboard's
+        # management screen); wheel up = scroll up.
+        for event in events:
+            if (event.type == pygame.MOUSEWHEEL and state == STATE_LEADERBOARD
+                    and hasattr(leaderboard_screen, "scroll")):
+                leaderboard_screen.scroll(-event.y)
+            if (event.type == pygame.KEYDOWN and state == STATE_LEADERBOARD
+                    and hasattr(leaderboard_screen, "page_rows")):
+                if event.key == pygame.K_PAGEUP:
+                    leaderboard_screen.scroll(-leaderboard_screen.page_rows())
+                elif event.key == pygame.K_PAGEDOWN:
+                    leaderboard_screen.scroll(leaderboard_screen.page_rows())
 
         # Regenboog mode: every click, anywhere, re-randomizes every
         # themed color in the app at once - this is the single
@@ -327,7 +349,10 @@ def main():
         elif state == STATE_NAME_ENTRY:
             active_cursors = [inputs.player1] if active_game.num_players == 1 \
                 else [inputs.player1, inputs.player2]
-            name_entry.update(active_cursors)
+            # A physical keyboard can type the name; when Enter finishes it, this
+            # frame's pointer clicks are ignored (Enter is also Player 2's fire key).
+            typed_finish = name_entry.handle_events(events)
+            name_entry.update([] if typed_finish else active_cursors)
             name_entry.draw(screen)
             if name_entry.done:
                 # (what was played comes from last_choice - in Plus en min its
@@ -345,7 +370,7 @@ def main():
             leaderboard_screen.draw(screen)
             if leaderboard_screen.done:
                 keuzescherm = Keuzescherm(SCREEN_W, SCREEN_H, sound_bank=sound_bank,
-                                           theme=theme)
+                                           theme=theme, controls=inputs)
                 state = STATE_KEUZESCHERM
 
         draw_cursor(screen, inputs.player1)

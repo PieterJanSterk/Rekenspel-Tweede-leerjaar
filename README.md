@@ -21,7 +21,10 @@ pairs, with light guns (Sinden) or a mouse. Fully drawn in code - no image files
   (find sum/answer pairs).
 * **One or two players**, taking turns or racing - depending on the game.
 * **A scoreboard** per game, per number of players and per exact selection, with
-  a hidden timer that breaks ties; a management screen to delete scores.
+  a hidden timer that breaks ties. It remembers which period tab (today, this week,
+  ... all time) you looked at last. A management screen (the gear icon) lists every
+  score, scrolls with arrow buttons, the mouse wheel, PageUp/PageDown or by dragging,
+  and deletes single scores or a whole board.
 * **Readable by design**: dark, light and rainbow themes, all text checked for
   contrast.
 * **Languages**: Dutch and English built in; adding another is one small text
@@ -37,9 +40,32 @@ python main.py
 Needs Python 3 and pygame (developed with Python 3.12 and 3.13). **F11** toggles full screen,
 **Esc** quits.
 
-Input: with Sinden light guns on Linux (`pip install -r requirements-linux.txt`)
-each gun is a separate player. Everywhere else the mouse is player 1 and the
-arrow keys + Enter are player 2.
+## Controls
+
+Any one of these is enough to play, and they all work at the same time - nothing
+to configure:
+
+| | Player 1 | Player 2 |
+|---|---|---|
+| **Keyboard** | **W A S D** to move, **E** to fire | **arrow keys** to move, **Enter** to fire |
+| **Mouse** | move and click | - |
+| **Touch screen** | the first finger | a second finger, at the same time |
+| **Light guns** (Linux, e.g. Sinden) | gun 1 | gun 2 |
+
+* **AZERTY keyboards work out of the box.** The keys are bound to their physical
+  positions, so on a Belgian or French keyboard the same four keys are simply
+  labelled **Z Q S D**. The hint in the top-left corner of the first screen shows
+  the letters of *your* keyboard (it guesses from the system language, and
+  corrects itself the first time you press one of the keys).
+* A crosshair moves at a fixed speed, in pixels per second, so it feels the same on
+  any computer. The mouse and the keyboard can be mixed: whichever you used last
+  steers Player 1.
+* **Names** can be typed on a physical keyboard at the end of a match (Enter
+  finishes) - or tapped on the on-screen keyboard.
+* In **Memory** with two players taking turns, a tap on a touch screen counts for
+  whoever's turn it is.
+* With a single light gun plugged in, Player 2 automatically uses the keyboard.
+* Light guns need `pip install -r requirements-linux.txt`.
 
 ## Your data
 
@@ -93,4 +119,9 @@ python run_tests.py --fast   # skip the slowest test
 
 ## License
 
-*Not chosen yet - add a `LICENSE` file before publishing.*
+[MIT](LICENSE): free for everyone to use, change and share - in a classroom, at
+home, or in your own version of the game. A mention of where it came from is
+appreciated and, in the license text, only required to keep the copyright notice.
+
+Built with [pygame](https://www.pygame.org) (LGPL) and packaged with
+[PyInstaller](https://pyinstaller.org).

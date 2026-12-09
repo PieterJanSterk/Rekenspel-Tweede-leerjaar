@@ -372,6 +372,26 @@ def the_docs_point_at_things_that_exist_and_explain_the_language_workflow():
 
 
 @test
+def the_project_has_an_open_source_license_and_the_readme_says_so():
+    text = read("LICENSE")
+    assert text.startswith("MIT License") and "Copyright (c) 2026" in text
+    for phrase in ("Permission is hereby granted, free of charge", "to use, copy, modify, merge, publish",
+                   'THE SOFTWARE IS PROVIDED "AS IS"'):
+        assert phrase in text, phrase
+    assert "[MIT](LICENSE)" in read("README.md") and "Not chosen yet" not in read("README.md")
+
+
+@test
+def the_readme_explains_every_way_of_playing_including_azerty():
+    text = " ".join(read("README.md").split())
+    for needed in ("W A S D", "Z Q S D", "arrow keys", "Enter", "second finger", "Light guns",
+                   "AZERTY", "PageUp/PageDown", "remembers which period"):
+        assert needed in text, needed
+    import input_devices
+    assert input_devices.P1_FIRE and input_devices.P2_FIRE, "the documented keys exist in the code"
+
+
+@test
 def run_tests_py_finds_every_test_file():
     import glob
     sys.path.insert(0, HERE)

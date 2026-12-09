@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SLOW = {"test_main_flow.py"}
+SLOW = {"test_main_flow.py", "test_main_keyboard.py"}      # drive the real loop in real time
 
 
 def main(argv):
@@ -31,7 +31,7 @@ def main(argv):
         for attempt in (1, 2):
             result = subprocess.run([sys.executable, path], cwd=HERE, env=env,
                                     capture_output=True, text=True, timeout=600)
-            summary = re.findall(r"(\d+ passed, \d+ failed|main flow OK.*)", result.stdout)
+            summary = re.findall(r"(\d+ passed, \d+ failed|main flow OK.*|keyboard-only flow OK.*)", result.stdout)
             ok = result.returncode == 0
             # The real-game-loop test uses timing; give it one more try before failing.
             if ok or name not in SLOW:

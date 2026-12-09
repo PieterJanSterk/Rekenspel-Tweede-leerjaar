@@ -310,6 +310,27 @@ def coop_match_keeps_turn_when_that_rule_is_switched_on():
 
 
 @test
+def a_touch_tap_counts_for_whoever_is_to_play_but_other_pointers_still_wait_their_turn():
+    class Touch(FakeCursor):
+        shared = True
+
+    g = new_game(players=2)
+    s, a = two_unmatched(g)
+    g.update(1, [Touch(1, *s.rect.center, fired=True)])     # a finger (reported as player 1) on player 1's turn
+    assert s.face_up
+    g.update(1, [Touch(1, *a.rect.center, fired=True)])
+    settle(g)
+    assert g.active_player == 2
+    s2 = next(c for c in g.cards if c.kind == "sum" and not c.gone)
+    g.update(1, [Touch(1, *s2.rect.center, fired=True)])    # the SAME finger/pointer id, now player 2's turn
+    assert s2.face_up, "a touch pointer is accepted on either player's turn"
+    g2 = new_game(players=2)
+    s3 = next(c for c in g2.cards if c.kind == "sum")
+    g2.update(1, [FakeCursor(2, *s3.rect.center, fired=True)])   # a gun/keyboard that is not on turn
+    assert not s3.face_up, "non-touch pointers still have to wait for their turn"
+
+
+@test
 def one_player_game_never_switches_player():
     g = new_game(players=1)
     s, a = two_unmatched(g)

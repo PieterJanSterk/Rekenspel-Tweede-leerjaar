@@ -35,7 +35,11 @@ hat and travels with it: the answer is "under" the hat, wherever it goes.
 
 Rules added for classroom play:
   - 2 players: 11 rounds, so a 6-5 split always decides it. 1 player: 10.
-  - Difficulty by hat count: 3 hats, 4 from round 3, 5 from round 6.
+  - Difficulty by hat count: 3 hats, 4 from round 3, 5 from round 6 - and back
+    to just SHUFFLE_ROUND_HATS (3) once the hats start moving (round 9 on):
+    following moving hats is the hard part, so the movement stays but with
+    fewer hats to keep track of (tested with real children: 5 moving hats
+    was too hard).
   - Two players race: first correct click scores. A wrong click costs no
     points: the hat that was clicked rises to show what was under it, and
     that player is out for the round. The other player may still answer.
@@ -84,6 +88,11 @@ PEEK_PER_HAT_MS = LIFT_ANIM_MS * 2 + PEEK_HOLD_MS   # ~1.15s per hat
 
 # --- the shuffle: hats orbit around the midpoint of each swapped pair ---
 SHUFFLE_START_ROUND = 9
+# How many hats there are in the rounds where the hats MOVE. Fewer than in the
+# rounds just before: the movement is the fun part, but five hats swapping
+# places was too hard to follow (even for the teacher). Raise it to make the
+# last rounds harder; SHUFFLE_SPEED and SHUFFLE_SWAP_COUNT are the other knobs.
+SHUFFLE_ROUND_HATS = 3
 SHUFFLE_BASE_SWAP_MS = 1000     # an adjacent swap at SHUFFLE_SPEED 1.0
 SHUFFLE_DISTANCE_FACTOR = 0.5   # +50% time per extra slot the hats travel
 SHUFFLE_MIN_DEPTH_PX = 60       # how far a hat swings in front / behind,
@@ -124,6 +133,8 @@ _PLATE_REVEAL = (230, 190, 60)   # nobody got it: neutral gold reveal
 
 
 def _hats_for_round(round_num):
+    if _is_shuffle_round(round_num):
+        return SHUFFLE_ROUND_HATS
     if round_num < 3:
         return 3
     if round_num < 6:

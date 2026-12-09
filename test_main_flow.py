@@ -60,7 +60,7 @@ wrap(keuzescherm.Keuzescherm, "choice",
      lambda s: {"mode": s.mode, "game": s.game, "language": i18n.language()})
 wrap(leaderboard_screen.LeaderboardScreen, "leaderboard",
      lambda s: {"content": s.content, "game": s.game, "exercises": sorted(s.filter_exercises),
-                "language": i18n.language()})
+                "language": i18n.language(), "period": s.period})
 
 # the window title (set by main() from the language file)
 captions = []
@@ -126,6 +126,22 @@ def script():
         check(wait_for(lambda: seen["screen"] == "choice"), "Verder returns to the choice screen")
         check(seen["info"].get("mode") == "plusmin", "...which is still in Plus en min mode")
         check(seen["info"].get("language") == "en", "...and still in English")
+
+        # The scoreboard remembers the period tab that was viewed last.
+        click(k.leaderboard_rect.center)
+        check(wait_for(lambda: seen["screen"] == "leaderboard"), "the scoreboard opens again")
+        check(seen["info"].get("period") == "all", "the first time it shows all time")
+        click(board.period_rects["day"].center)
+        check(wait_for(lambda: seen["info"].get("period") == "day"), "clicking 'today' shows today")
+        click(board.continue_rect.center)
+        check(wait_for(lambda: seen["screen"] == "choice"), "back on the choice screen")
+        click(k.leaderboard_rect.center)
+        check(wait_for(lambda: seen["screen"] == "leaderboard"), "the scoreboard opens a third time")
+        check(seen["info"].get("period") == "day", "it is still on 'today' (the last period that was viewed)")
+        click(board.period_rects["all"].center)
+        check(wait_for(lambda: seen["info"].get("period") == "all"), "all time again")
+        click(board.continue_rect.center)
+        check(wait_for(lambda: seen["screen"] == "choice"), "back on the choice screen again")
 
         # untick the default chips, tick one chip, then Start
         for key in ("e_plus_e_to10_zb", "e_minus_e_to10_zb"):
